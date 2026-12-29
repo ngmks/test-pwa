@@ -5,9 +5,9 @@ const installed = nav.standalone === true || matchMedia('(display-mode: standalo
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const n2 = (v, d = 2) => v == null || Number.isNaN(v) ? 'absent' : v.toFixed(d);
 const LABEL = { ok: 'Fonctionne', ko: 'Échec ou refus', absent: 'Absent', warn: 'À confirmer' };
-const VERSION = 4;
+const VERSION = 5;
 // Démos modifiées : un résultat obtenu avec une version plus ancienne est oublié.
-const CHANGED = { 'gps-fond': 3, video: 3, pip: 3, dictee: 3 };
+const CHANGED = { 'gps-fond': 3, video: 5, pip: 3, dictee: 3 };
 const DEMOS = [];
 let results = {};
 try { results = JSON.parse(localStorage.getItem('demo-pwa-resultats')) || {}; } catch {}
@@ -48,13 +48,12 @@ class Demo {
   ok(d) { this.set('ok', d); }
   fail(e) { this.set(e instanceof Absent ? 'absent' : 'ko', e instanceof Absent ? e.message : `${e.name || 'Erreur'} : ${e.message || e}`); }
   // iOS peut accepter une demande sans effet visible : seul l'utilisateur peut trancher.
-  ask(question) {
+  ask(question, choices = [['Oui', 'ok', "Confirmé à l'usage."], ['Non', 'ko', 'Réponse « non » à la question : ' + question]]) {
+    if (!this.alive) return;
     this.set('warn', question);
     this.askBox?.remove();
-    const end = (k, t) => { this.askBox.remove(); this.set(k, t); };
-    this.askBox = this.add(el('div', { className: 'actions' },
-      el('button', { className: 'alt', textContent: 'Oui', onclick: () => end('ok', 'Confirmé à l\'usage.') }),
-      el('button', { className: 'alt', textContent: 'Non', onclick: () => end('ko', 'Demande acceptée, mais sans effet constaté.') })));
+    this.askBox = this.add(el('div', { className: 'actions' }, ...choices.map(([label, kind, detail]) =>
+      el('button', { className: 'alt', textContent: label, onclick: () => { this.askBox.remove(); this.set(kind, detail); } }))));
   }
   add(...nodes) { this.body.append(...nodes); return nodes[0]; }
   note(t) { return this.add(el('p', { className: 'mute', textContent: t })); }

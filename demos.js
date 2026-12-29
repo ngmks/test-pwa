@@ -194,6 +194,27 @@ demo(C, 'photo', 'Appareil photo', 'Aperçu en direct, photo, changement de cam�
   const pic = x.add(el('img', { className: 'media', alt: 'Photo prise', hidden: true }));
   x.note("La photo reste dans la page et disparaît quand tu la quittes.");
 });
+// Mesure la luminosité (0 à 255) et le mouvement moyen entre deux images d'une vidéo.
+function sampler(v) {
+  const g = el('canvas', { width: 32, height: 32 }).getContext('2d', { willReadFrequently: true }), lum = [], move = []; let old;
+  return {
+    take() {
+      if (!v.videoWidth) return;
+      g.drawImage(v, 0, 0, 32, 32); const d = g.getImageData(0, 0, 32, 32).data, y = [];
+      for (let i = 0; i < d.length; i += 4) y.push(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]);
+      lum.push(y.reduce((a, b) => a + b) / y.length);
+      if (old) move.push(y.reduce((a, b, i) => a + Math.abs(b - old[i]), 0) / y.length);
+      old = y;
+    },
+    get n() { return lum.length; },
+    get lum() { return lum.length ? Math.max(...lum) : null; },
+    get move() { return move.length ? Math.max(...move) : null; },
+  };
+}
+async function audioPeak(blob) {
+  const a = new OfflineAudioContext(1, 1, 44100);
+  try { const b = await a.decodeAudioData(await blob.arrayBuffer()); let p = 0; for (const y of b.getChannelData(0)) p = Math.max(p, Math.abs(y)); return p; } catch { return null; }
+}
 // Durée et image réellement relisibles d'un enregistrement.
 async function readBack(url) {
   const v = el('video', { muted: true, playsInline: true, preload: 'auto' });
@@ -202,7 +223,10 @@ async function readBack(url) {
   if (!await loaded) return { width: v.videoWidth, duration: null, error: v.error?.message || 'aucune image décodée' };
   if (v.duration === Infinity) { const c = evt('durationchange', 3000); v.currentTime = 1e7; await c; }
   const res = { width: v.videoWidth, height: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : null };
-  v.removeAttribute('src'); v.load(); return res;
+  v.currentTime = 0; const sm = sampler(v); // relit deux secondes pour mesurer l'image
+  try { await Promise.race([v.play(), wait(3000)]); for (let i = 0; i < 8; i++) { await wait(250); sm.take(); } } catch (e) { res.error = 'relecture refusée, ' + e.name; }
+  res.lum = sm.lum; res.move = sm.move;
+  v.pause(); v.removeAttribute('src'); v.load(); return res;
 }
 demo(C, 'video', 'Enregistrement vidéo', 'Filme avec le son, puis relit la séquence.', x => {
   need(window.MediaRecorder, 'MediaRecorder');
@@ -215,15 +239,25 @@ demo(C, 'video', 'Enregistrement vidéo', 'Filme avec le son, puis relit la séq
     r.onerror = e => events.push('erreur ' + (e.error?.name || 'inconnue'));
     for (const t of s.getTracks()) { t.onmute = () => events.push(t.kind + ' coupé'); t.onended = () => events.push(t.kind + ' arrêté'); }
     const end = new Promise(ok => r.onstop = ok); r.start(1000); b.textContent = 'Enregistrement…';
-    await wait(5000); if (r.state !== 'inactive') r.stop(); await Promise.race([end, wait(5000)]);
+    const cam = sampler(video);
+    for (let i = 0; i < 20; i++) { await wait(250); cam.take(); }
+    if (r.state !== 'inactive') r.stop(); await Promise.race([end, wait(5000)]);
     s.getTracks().forEach(t => { t.onmute = t.onended = null; t.stop(); }); b.textContent = 'Refilmer 5 secondes';
     const blob = new Blob(parts, { type: r.mimeType }), url = x.file(blob);
     if (!x.alive) return;
-    video.srcObject = null; video.muted = false; video.controls = true; video.src = url;
-    const q = blob.size ? await readBack(url) : { error: 'fichier vide' };
+    video.srcObject = null; video.muted = false; video.controls = true; video.src = url; b.textContent = 'Vérification…';
+    const [q, peak] = blob.size ? await Promise.all([readBack(url), audioPeak(blob)]) : [{ error: 'fichier vide' }, null];
     const d = `Fichier de ${(blob.size / 1e3).toFixed(0)} ko en ${parts.length} morceau(x), format ${r.mimeType}. Relecture : ${q.width ? `${q.width} × ${q.height}, ` : ''}${q.duration == null ? 'durée illisible' : q.duration.toFixed(1) + ' s'}${q.error ? ', ' + q.error : ''}.${events.length ? ' Événements : ' + events.join(', ') + '.' : ''}`;
-    if (q.width && q.duration >= 4) x.ok(d); else x.set('ko', 'Enregistrement incomplet. ' + d);
+    b.textContent = 'Refilmer 5 secondes';
+    const m = v => v == null ? 'illisible' : v.toFixed(1);
+    const full = `${d} Luminosité caméra ${m(cam.lum)}, fichier ${m(q.lum)}. Mouvement caméra ${m(cam.move)}, fichier ${m(q.move)}. Son maximal ${peak == null ? 'illisible' : (peak * 100).toFixed(1) + ' %'}.`;
+    const why = !(q.width && q.duration >= 4) ? 'Enregistrement incomplet. '
+      : q.lum == null ? 'Image du fichier non vérifiable. '
+      : q.lum < 3 ? (cam.lum < 3 ? 'Image noire dès la caméra. ' : 'Image noire dans le fichier seulement. ')
+      : cam.move > 2 && q.move < 0.2 ? 'Image figée dans le fichier. ' : '';
+    if (why) x.set(q.lum == null && q.width ? 'warn' : 'ko', why + full); else x.ok(full);
   }]);
+  x.note("Vise une scène éclairée, bouge l'iPhone et parle : la démo vérifie ensuite l'image et le son du fichier.");
   x.note("La vidéo n'est ni envoyée ni enregistrée dans Photos.");
 });
 demo(C, 'ecran', "Capture de l'écran", "Partage d'écran vers la page, ajouté à Safari iOS 27 selon MDN.", x => {
@@ -475,15 +509,39 @@ demo(A, 'webgl', '3D avec WebGL', "Cube animé et nombre d'images par seconde.",
   const draw = cube(x.canvas(0.8)), v = x.vals('Images par seconde'); let n = 0, t0 = performance.now();
   x.frames(t => { draw(t / 1300, t / 1700, 0); n++; if (t - t0 > 1000) { const f = Math.round(n * 1000 / (t - t0)); v({ 'Images par seconde': f }); n = 0; t0 = t; x.ok('Rendu 3D actif.'); } });
 });
-demo(A, 'ar', 'Réalité augmentée', "Pose un robot 3D dans la pièce avec AR Quick Look, la visionneuse d'Apple.", x => {
+// Même lien pour nos deux objets : seul le fichier change, ce qui isole la cause d'un échec.
+const AR_CHOICES = [
+  ["Objet posé dans la pièce", 'ok', "Objet vu en réalité augmentée."],
+  ["Objet vu, mais pas dans la pièce", 'ko', "La visionneuse affiche l'objet, mais pas dans la pièce."],
+  ["Visionneuse ouverte sans objet", 'ko', "La visionneuse s'ouvre, mais sans objet ou avec une erreur."],
+  ["Rien ne s'est ouvert", 'ko', "Rien ne s'est ouvert."],
+];
+function arDemo(x, href, img, alt) {
   if (!AR) throw new Absent("AR Quick Look n'est pas annoncé par ce navigateur.");
-  const question = 'As-tu vu le robot posé dans la pièce ?';
+  const question = "Qu'as-tu vu après avoir touché l'image ?";
   // WebKit exige que l'image soit le premier élément du lien.
-  x.add(el('a', { rel: 'ar', href: 'robot.usdz', onclick: () => x.ask(question) },
-    el('img', { className: 'media', src: 'robot.svg', alt: 'Robot 3D : ouvrir en réalité augmentée', style: 'max-height:46vh;object-fit:contain;padding:12px' })));
-  x.note("Touche l'image, puis choisis le mode AR et bouge l'iPhone. Le robot mesure 34 cm.");
+  x.add(el('a', { rel: 'ar', href, onclick: () => setTimeout(() => x.ask(question, AR_CHOICES), 1000) },
+    el('img', { className: 'media', src: img, alt, style: 'height:36vh;object-fit:contain;padding:12px' })));
+  x.note("Touche l'image, accepte si iOS demande confirmation, puis choisis l'onglet AR en haut et bouge l'iPhone.");
   x.note("Si l'écran reste bloqué, ferme l'app et rouvre cette démo pour répondre.");
-  if (results.ar?.[0] === 'warn') x.ask(question);
+  if (results[x.d.id]?.[0] === 'warn') x.ask(question, AR_CHOICES);
+}
+demo(A, 'ar', 'Réalité augmentée', "Pose notre robot 3D de 34 cm dans la pièce avec AR Quick Look, la visionneuse d'Apple.",
+  x => arDemo(x, 'robot.usdz', 'robot.svg', 'Robot 3D : ouvrir en réalité augmentée'));
+demo(A, 'ar-temoin', 'Réalité augmentée, modèle Apple', "Même test avec la théière de la galerie d'Apple, pour comparer.", x => {
+  arDemo(x, 'https://developer.apple.com/quick-look-gallery/models/teapot/teapot.usdz', 'theiere.svg', "Théière d'Apple : ouvrir en réalité augmentée");
+  x.note("Télécharge environ 9 Mo depuis le site d'Apple.");
+  x.add(el('a', { href: 'https://developer.apple.com/quick-look-gallery/', target: '_blank', rel: 'noopener', textContent: "Ouvrir la galerie d'Apple" }));
+});
+demo(A, 'modele', 'Modèle 3D dans la page', "Affiche le robot avec l'élément model, ajouté à Safari iOS 27.", async x => {
+  need(window.HTMLModelElement && 'ready' in HTMLModelElement.prototype, "L'élément model");
+  const m = el('model', { src: 'robot.usdz', stagemode: 'orbit', className: 'media', style: 'height:46vh' });
+  x.add(m); x.note('Fais glisser le doigt sur le robot pour le tourner.');
+  try {
+    const ok = await Promise.race([m.ready, wait(15000)]);
+    if (!ok) throw new Error('modèle non chargé en 15 secondes');
+    const b = m.boundingBoxExtents; x.ok(`Fichier USDZ lu par Safari${b ? `, dimensions ${[b.x, b.y, b.z].map(v => n2(v)).join(' × ')}` : ''}.`);
+  } catch (e) { x.fail(e); }
 });
 demo(A, 'webgpu', 'WebGPU', 'Calcul sur la puce graphique.', x => {
   need(nav.gpu, 'WebGPU');

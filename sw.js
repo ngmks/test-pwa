@@ -1,6 +1,6 @@
 // Réseau d'abord, copie locale si hors ligne.
-const CACHE = 'demo-pwa-v4';
-const FILES = ['./', 'style.css', 'app.js', 'demos.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'robot.svg', 'robot.usdz'];
+const CACHE = 'demo-pwa-v5';
+const FILES = ['./', 'style.css', 'app.js', 'demos.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'robot.svg', 'theiere.svg', 'robot.usdz'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
