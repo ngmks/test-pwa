@@ -86,6 +86,7 @@ const color = n => getComputedStyle(document.documentElement).getPropertyValue('
 
 const version = (nav.userAgent.match(/Version\/([\d.]+)/) || [])[1] || 'non indiquée';
 const CONTEXT = [
+  ['Version de la démo', '2'],
   ['Mode', installed ? "App ajoutée à l'écran d'accueil" : 'Onglet du navigateur'],
   ['HTTPS', isSecureContext ? 'Oui' : 'Non, la plupart des démos échoueront'],
   ['Version de Safari annoncée', version],

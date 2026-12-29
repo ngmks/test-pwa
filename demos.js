@@ -2,20 +2,46 @@
 // ================= Position et mouvement =================
 const P = 'Position et mouvement';
 const geoErr = e => new Error(['', 'autorisation refusée', 'position indisponible', 'délai dépassé'][e.code] + '. ' + e.message);
+// Lance le suivi. En cas de refus, relève les faits utiles et affiche les réglages iOS à vérifier.
+function watchGeo(x, onPos, onFail) {
+  const t0 = performance.now(); let id, help;
+  x.geoHelp?.remove();
+  const state = async () => { try { return (await nav.permissions.query({ name: 'geolocation' })).state; } catch { return 'illisible'; } };
+  const before = state();
+  id = nav.geolocation.watchPosition(onPos, async e => {
+    const ms = Math.round(performance.now() - t0);
+    nav.geolocation.clearWatch(id); onFail();
+    if (e.code !== 1) return x.fail(geoErr(e));
+    const err = geoErr(e); err.message += ` Réponse en ${ms} ms, état avant : ${await before}, après : ${await state()}.`;
+    if (!x.alive) return;
+    x.fail(err);
+    x.geoHelp = help = el('div', { className: 'verdict' }, el('b', { textContent: "Aucune demande ne s'est affichée ?" }),
+      el('p', { textContent: "L'app a bien demandé la position, mais iOS ou Safari a répondu non. Vérifie ces réglages, puis ferme et rouvre l'app :" }),
+      el('ol', {}, ...[
+        'Réglages, Confidentialité et sécurité, Service de localisation : activé.',
+        'Au même endroit, Sites web Safari (« Safari Websites ») : autre choix que « Jamais ».',
+        'Réglages, Apps, Safari, Position : « Demander » ou « Autoriser ».',
+      ].map(t => el('li', { textContent: t }))),
+      el('p', { className: 'sub', textContent: installed
+        ? "Toujours refusé ? Ouvre la même adresse dans un onglet Safari et refais le test : si cela marche là-bas, le refus est propre à l'app installée."
+        : "Toujours refusé ? Dans Safari, ouvre le menu de la page, puis les réglages du site web, et vérifie Position." }));
+    x.add(help);
+  }, { enableHighAccuracy: true });
+  x.leave(() => nav.geolocation.clearWatch(id));
+}
 
 demo(P, 'gps', 'GPS en direct', 'Position, vitesse, altitude et tracé du trajet.', x => {
   need(nav.geolocation, 'geolocation');
   const [go] = x.buttons(['Démarrer le suivi', () => {
     go.hidden = true;
-    const id = nav.geolocation.watchPosition(p => {
+    watchGeo(x, p => {
       const c = p.coords; pts.push([c.longitude * Math.cos(c.latitude * Math.PI / 180), c.latitude]);
       v({ Latitude: c.latitude.toFixed(6), Longitude: c.longitude.toFixed(6), Précision: Math.round(c.accuracy) + ' m',
         Altitude: c.altitude == null ? 'absente' : Math.round(c.altitude) + ' m',
         Vitesse: c.speed == null ? 'absente' : (c.speed * 3.6).toFixed(1) + ' km/h', Direction: c.heading == null || isNaN(c.heading) ? 'absente' : Math.round(c.heading) + '°' });
       map.href = `https://maps.apple.com/?ll=${c.latitude},${c.longitude}&q=Ma+position`; map.hidden = false;
       draw(); x.ok(`Position reçue, précision ${Math.round(c.accuracy)} m.`);
-    }, e => { x.fail(geoErr(e)); go.hidden = false; nav.geolocation.clearWatch(id); }, { enableHighAccuracy: true });
-    x.leave(() => nav.geolocation.clearWatch(id));
+    }, () => { go.hidden = false; });
   }]);
   const v = x.vals('Latitude', 'Longitude', 'Précision', 'Altitude', 'Vitesse', 'Direction'), pts = [];
   const [g, w, h] = x.ctx2d(x.canvas(0.6));
@@ -33,16 +59,16 @@ demo(P, 'gps', 'GPS en direct', 'Position, vitesse, altitude et tracé du trajet
 
 demo(P, 'gps-fond', 'GPS en arrière-plan', "Mesure si le suivi continue quand l'iPhone est verrouillé.", x => {
   need(nav.geolocation, 'geolocation');
+  x.note("Appuie sur Démarrer, accepte la demande, verrouille l'iPhone 30 secondes, puis reviens ici.");
   const v = x.vals('Page masquée', 'Positions à ce moment', 'Minuterie active', 'Positions au total');
   const [go] = x.buttons(['Démarrer', () => {
-    go.hidden = true; x.note("Verrouille l'iPhone 30 secondes, puis reviens ici.");
-    let hid = 0, all = 0, ticks = 0, at = 0;
-    const id = nav.geolocation.watchPosition(() => { all++; if (document.hidden) hid++; }, e => x.fail(geoErr(e)), { enableHighAccuracy: true });
-    x.leave(() => nav.geolocation.clearWatch(id));
+    go.hidden = true;
+    let hid = 0, all = 0, ticks = 0, at = 0, refused = false;
+    watchGeo(x, () => { all++; if (document.hidden) hid++; }, () => { refused = true; go.hidden = false; });
     x.every(1000, () => { if (document.hidden) ticks++; });
     x.on(document, 'visibilitychange', () => {
       if (document.hidden) { at = Date.now(); hid = ticks = 0; return; }
-      if (!at) return;
+      if (!at || refused) return;
       const s = Math.round((Date.now() - at) / 1000);
       v({ 'Page masquée': s + ' s', 'Positions à ce moment': hid, 'Minuterie active': ticks + ' s', 'Positions au total': all });
       const d = `Masquée ${s} s, ${hid} position(s) pendant ce temps, minuterie ${ticks} s.`;

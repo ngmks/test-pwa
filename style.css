@@ -32,3 +32,4 @@ label{display:block;font-weight:600;font-size:15px}
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav a{flex:1;text-align:center;padding:15px 4px;font-size:15px;font-weight:600;color:var(--mute);text-decoration:none}
 nav a[aria-current]{color:var(--link);box-shadow:inset 0 3px var(--link)}
+ol{margin:0 0 12px;padding-left:22px}li{margin:6px 0}

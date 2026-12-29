@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale si hors ligne.
-const CACHE = 'demo-pwa-v1';
+const CACHE = 'demo-pwa-v2';
 const FILES = ['./', 'style.css', 'app.js', 'demos.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -13,7 +13,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request).catch(() => caches.open(CACHE)
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => caches.open(CACHE)
     .then(c => c.match(e.request, { ignoreSearch: true }))
     .then(r => r || Response.error())));
 });
