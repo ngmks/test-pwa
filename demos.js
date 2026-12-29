@@ -194,6 +194,16 @@ demo(C, 'photo', 'Appareil photo', 'Aperçu en direct, photo, changement de cam�
   const pic = x.add(el('img', { className: 'media', alt: 'Photo prise', hidden: true }));
   x.note("La photo reste dans la page et disparaît quand tu la quittes.");
 });
+// Durée et image réellement relisibles d'un enregistrement.
+async function readBack(url) {
+  const v = el('video', { muted: true, playsInline: true, preload: 'auto' });
+  const evt = (name, ms) => Promise.race([new Promise(ok => v.addEventListener(name, () => ok(true), { once: true })), wait(ms)]);
+  const loaded = evt('loadeddata', 5000); v.src = url; v.load();
+  if (!await loaded) return { width: v.videoWidth, duration: null, error: v.error?.message || 'aucune image décodée' };
+  if (v.duration === Infinity) { const c = evt('durationchange', 3000); v.currentTime = 1e7; await c; }
+  const res = { width: v.videoWidth, height: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : null };
+  v.removeAttribute('src'); v.load(); return res;
+}
 demo(C, 'video', 'Enregistrement vidéo', 'Filme avec le son, puis relit la séquence.', x => {
   need(window.MediaRecorder, 'MediaRecorder');
   const video = player(x);
@@ -201,12 +211,18 @@ demo(C, 'video', 'Enregistrement vidéo', 'Filme avec le son, puis relit la séq
     const s = await media({ video: { facingMode: 'environment' }, audio: true });
     video.controls = false; video.removeAttribute('src'); video.muted = true;
     await live(x, video, s);
-    const r = new MediaRecorder(s), parts = []; r.ondataavailable = e => parts.push(e.data);
-    const end = new Promise(ok => r.onstop = ok); r.start(); b.textContent = 'Enregistrement…';
-    await wait(5000); if (r.state !== 'inactive') r.stop(); await end; s.getTracks().forEach(t => t.stop()); b.textContent = 'Refilmer 5 secondes';
-    const blob = new Blob(parts, { type: r.mimeType }); if (!blob.size) throw new Error('fichier vide');
-    video.srcObject = null; video.muted = false; video.controls = true; video.src = x.file(blob);
-    x.ok(`Fichier de ${(blob.size / 1e6).toFixed(1)} Mo, format ${r.mimeType}.`);
+    const r = new MediaRecorder(s), parts = [], events = []; r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    r.onerror = e => events.push('erreur ' + (e.error?.name || 'inconnue'));
+    for (const t of s.getTracks()) { t.onmute = () => events.push(t.kind + ' coupé'); t.onended = () => events.push(t.kind + ' arrêté'); }
+    const end = new Promise(ok => r.onstop = ok); r.start(1000); b.textContent = 'Enregistrement…';
+    await wait(5000); if (r.state !== 'inactive') r.stop(); await Promise.race([end, wait(5000)]);
+    s.getTracks().forEach(t => { t.onmute = t.onended = null; t.stop(); }); b.textContent = 'Refilmer 5 secondes';
+    const blob = new Blob(parts, { type: r.mimeType }), url = x.file(blob);
+    if (!x.alive) return;
+    video.srcObject = null; video.muted = false; video.controls = true; video.src = url;
+    const q = blob.size ? await readBack(url) : { error: 'fichier vide' };
+    const d = `Fichier de ${(blob.size / 1e3).toFixed(0)} ko en ${parts.length} morceau(x), format ${r.mimeType}. Relecture : ${q.width ? `${q.width} × ${q.height}, ` : ''}${q.duration == null ? 'durée illisible' : q.duration.toFixed(1) + ' s'}${q.error ? ', ' + q.error : ''}.${events.length ? ' Événements : ' + events.join(', ') + '.' : ''}`;
+    if (q.width && q.duration >= 4) x.ok(d); else x.set('ko', 'Enregistrement incomplet. ' + d);
   }]);
   x.note("La vidéo n'est ni envoyée ni enregistrée dans Photos.");
 });
@@ -220,7 +236,11 @@ demo(C, 'pip', 'Image dans l\'image', 'La caméra continue dans une fenêtre flo
   need(el('video').requestPictureInPicture || el('video').webkitSetPresentationMode, 'Picture-in-Picture');
   const video = player(x);
   const [, pip] = x.buttons(['Ouvrir la caméra', async () => { await live(x, video, await media({ video: true })); pip.hidden = false; }],
-    ['Détacher la vidéo', async () => { video.requestPictureInPicture ? await video.requestPictureInPicture() : video.webkitSetPresentationMode('picture-in-picture'); x.ask('La vidéo flotte-t-elle au-dessus de la page ?'); }]);
+    ['Détacher la vidéo', async () => {
+      if (video.webkitSupportsPresentationMode && !video.webkitSupportsPresentationMode('picture-in-picture')) return x.set('ko', installed
+        ? "Safari le refuse dans l'app installée : bug WebKit 303885, ouvert au 29 décembre 2026. À essayer dans un onglet Safari."
+        : 'Safari indique que cette vidéo ne peut pas être détachée.');
+      video.requestPictureInPicture ? await video.requestPictureInPicture() : video.webkitSetPresentationMode('picture-in-picture'); x.ask('La vidéo flotte-t-elle au-dessus de la page ?'); }]);
   pip.hidden = true;
 });
 demo(C, 'fichiers', 'Photos et fichiers', 'Choisis des éléments dans Photos ou Fichiers.', x => {
@@ -280,7 +300,9 @@ demo(S, 'dictee', 'Reconnaissance vocale', 'Transforme ta voix en texte.', x => 
     const r = new R(); r.lang = 'fr-FR'; r.interimResults = true; let got = false;
     const t = setTimeout(() => r.stop(), 15000); x.leave(() => r.abort());
     r.onresult = e => { got = true; box.textContent = [...e.results].map(q => q[0].transcript).join(' '); };
-    r.onerror = e => { clearTimeout(t); ko(new Error(e.error)); };
+    r.onerror = e => { clearTimeout(t); ko(new Error(e.error + (e.error !== 'service-not-allowed' ? '' : installed
+      ? ". WebKit a indiqué que cette API n'est pas disponible dans une app de l'écran d'accueil (bug 225298). À essayer dans un onglet Safari."
+      : '. Vérifie que Dictée est activée dans Réglages, Général, Clavier.'))); };
     r.onend = () => { clearTimeout(t); got ? (x.ok('Parole transcrite.'), ok()) : ko(new Error('aucun texte reconnu')); };
     r.start();
   })]);

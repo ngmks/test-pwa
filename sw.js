@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale si hors ligne.
-const CACHE = 'demo-pwa-v2';
+const CACHE = 'demo-pwa-v3';
 const FILES = ['./', 'style.css', 'app.js', 'demos.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
 self.addEventListener('install', e => {

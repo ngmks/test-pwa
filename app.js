@@ -5,9 +5,13 @@ const installed = nav.standalone === true || matchMedia('(display-mode: standalo
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const n2 = (v, d = 2) => v == null || Number.isNaN(v) ? 'absent' : v.toFixed(d);
 const LABEL = { ok: 'Fonctionne', ko: 'Échec ou refus', absent: 'Absent', warn: 'À confirmer' };
+const VERSION = 3;
+// Démos modifiées : un résultat obtenu avec une version plus ancienne est oublié.
+const CHANGED = { 'gps-fond': 3, video: 3, pip: 3, dictee: 3 };
 const DEMOS = [];
 let results = {};
 try { results = JSON.parse(localStorage.getItem('demo-pwa-resultats')) || {}; } catch {}
+for (const id in CHANGED) if (results[id] && (results[id][3] || 1) < CHANGED[id]) delete results[id];
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -37,7 +41,7 @@ class Demo {
     if (!this.alive) return;
     const old = results[this.d.id];
     if (old && old[0] === kind && old[1] === detail) return;
-    results[this.d.id] = [kind, detail, installed ? 'app' : 'onglet'];
+    results[this.d.id] = [kind, detail, installed ? 'app' : 'onglet', VERSION, Date.now()];
     try { localStorage.setItem('demo-pwa-resultats', JSON.stringify(results)); } catch {}
     this.showVerdict();
   }
@@ -86,7 +90,7 @@ const color = n => getComputedStyle(document.documentElement).getPropertyValue('
 
 const version = (nav.userAgent.match(/Version\/([\d.]+)/) || [])[1] || 'non indiquée';
 const CONTEXT = [
-  ['Version de la démo', '2'],
+  ['Version de la démo', String(VERSION)],
   ['Mode', installed ? "App ajoutée à l'écran d'accueil" : 'Onglet du navigateur'],
   ['HTTPS', isSecureContext ? 'Oui' : 'Non, la plupart des démos échoueront'],
   ['Version de Safari annoncée', version],
@@ -123,7 +127,7 @@ function compat() {
 }
 function reportText() {
   return ['DÉMO PWA, ' + new Date().toLocaleString('fr-FR'), ...CONTEXT.map(([k, v]) => `${k} : ${v}`), '', 'DÉMOS',
-    ...DEMOS.map(d => { const r = results[d.id]; return `- ${d.name} : ${r ? `${LABEL[r[0]]} [${r[2]}]. ${r[1]}` : 'non testé'}`; }), '', 'API',
+    ...DEMOS.map(d => { const r = results[d.id]; return `- ${d.name} : ${r ? `${LABEL[r[0]]} [${r[2]}${r[4] ? ', ' + new Date(r[4]).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}]. ${r[1]}` : 'non testé'}`; }), '', 'API',
     ...APIS.map(([n, h, m]) => `- ${n} : ${h ? 'présente' : 'absente'}${h !== m ? ' (écart avec MDN)' : ''}`)].join('\n');
 }
 function rapport() {
