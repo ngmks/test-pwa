@@ -5,7 +5,7 @@ const installed = nav.standalone === true || matchMedia('(display-mode: standalo
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const n2 = (v, d = 2) => v == null || Number.isNaN(v) ? 'absent' : v.toFixed(d);
 const LABEL = { ok: 'Fonctionne', ko: 'Échec ou refus', absent: 'Absent', warn: 'À confirmer' };
-const VERSION = 3;
+const VERSION = 4;
 // Démos modifiées : un résultat obtenu avec une version plus ancienne est oublié.
 const CHANGED = { 'gps-fond': 3, video: 3, pip: 3, dictee: 3 };
 const DEMOS = [];

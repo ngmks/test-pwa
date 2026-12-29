@@ -475,6 +475,16 @@ demo(A, 'webgl', '3D avec WebGL', "Cube animé et nombre d'images par seconde.",
   const draw = cube(x.canvas(0.8)), v = x.vals('Images par seconde'); let n = 0, t0 = performance.now();
   x.frames(t => { draw(t / 1300, t / 1700, 0); n++; if (t - t0 > 1000) { const f = Math.round(n * 1000 / (t - t0)); v({ 'Images par seconde': f }); n = 0; t0 = t; x.ok('Rendu 3D actif.'); } });
 });
+demo(A, 'ar', 'Réalité augmentée', "Pose un robot 3D dans la pièce avec AR Quick Look, la visionneuse d'Apple.", x => {
+  if (!AR) throw new Absent("AR Quick Look n'est pas annoncé par ce navigateur.");
+  const question = 'As-tu vu le robot posé dans la pièce ?';
+  // WebKit exige que l'image soit le premier élément du lien.
+  x.add(el('a', { rel: 'ar', href: 'robot.usdz', onclick: () => x.ask(question) },
+    el('img', { className: 'media', src: 'robot.svg', alt: 'Robot 3D : ouvrir en réalité augmentée', style: 'max-height:46vh;object-fit:contain;padding:12px' })));
+  x.note("Touche l'image, puis choisis le mode AR et bouge l'iPhone. Le robot mesure 34 cm.");
+  x.note("Si l'écran reste bloqué, ferme l'app et rouvre cette démo pour répondre.");
+  if (results.ar?.[0] === 'warn') x.ask(question);
+});
 demo(A, 'webgpu', 'WebGPU', 'Calcul sur la puce graphique.', x => {
   need(nav.gpu, 'WebGPU');
   x.buttons(['Calculer un million de carrés', async () => {
@@ -507,6 +517,8 @@ demo(A, 'appareil', "Informations sur l'appareil", 'Ce que la page peut lire san
 });
 
 // [nom, présent ici, attendu selon MDN 8.1.14 pour Safari iOS 27.3]
+// AR Quick Look n'a pas de fiche dans ces données : aucun écart n'est calculé.
+const AR = !!el('a').relList.supports?.('ar');
 const APIS = [
   ['NFC', 'NDEFReader' in window, false], ['Bluetooth', 'bluetooth' in nav, false], ['USB', 'usb' in nav, false], ['Port série', 'serial' in nav, false],
   ['Périphériques HID', 'hid' in nav, false], ['MIDI', 'requestMIDIAccess' in nav, false], ['Batterie', 'getBattery' in nav, false], ['Vibration', 'vibrate' in nav, false],
@@ -517,5 +529,5 @@ const APIS = [
   ["Capture de l'écran", !!nav.mediaDevices?.getDisplayMedia, true], ["Clés d'accès", 'PublicKeyCredential' in window, true], ['Paiement (Payment Request)', 'PaymentRequest' in window, true],
   ['Pièces d\'identité (Digital Credentials)', 'DigitalCredential' in window, true], ['Modèles 3D (élément model)', 'HTMLModelElement' in window, true],
   ['Appels vidéo (WebRTC)', 'RTCPeerConnection' in window, true], ['Encodage vidéo (WebCodecs)', 'VideoDecoder' in window, true], ['WebTransport', 'WebTransport' in window, true],
-  ['WebGPU', 'gpu' in nav, true], ['Notifications', 'Notification' in window, installed],
+  ['Réalité augmentée (AR Quick Look)', AR, AR], ['WebGPU', 'gpu' in nav, true], ['Notifications', 'Notification' in window, installed],
 ];
